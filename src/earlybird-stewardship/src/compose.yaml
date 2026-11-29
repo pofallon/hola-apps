@@ -1,66 +1,102 @@
-# EarlyBird stewardship: Hola app package. One app, three services:
+# EarlyBird stewardship: Hola app package, 0.2.0. One app, three services:
 #
-#   stewardship     the MCP service the Bots connect to (askearlybird/earlybird-knowledge, stewardship/service). It is the
-#                   only service Traefik fronts: POST /mcp, the byte routes, /healthz and /status.
+#   stewardship     the MCP service the Bots connect to and the owner's web console
+#                   (askearlybird/earlybird-knowledge, stewardship/service). It is the only service Traefik fronts: the
+#                   Bot-facing paths (bypassed, see manifest auth.forwardAuth.bypassPaths) and /console/ (behind Hola's
+#                   forward-auth gate).
 #   omnigraph       the graph server that holds the EarlyBird knowledge graph. NOT exposed: only `stewardship` reaches
 #                   it, on this app's own network. Its built-in /mcp endpoint would bypass every rule the service adds,
-#                   so it has no ingress and no Omnigraph token is ever given to a Bot.
-#   omnigraph-init  one-shot, as in the public omnigraph package: applies an EMPTY cluster on first start (the server
-#                   refuses to boot from an unapplied root) and hands the two data directories to the images' non-root
-#                   users, because Hola creates bind sources root-owned.
+#                   so it has no ingress and NO Omnigraph token is ever given to a Bot.
+#   omnigraph-init  one-shot: applies the STARTING cluster (no graph; a cluster policy that lets `earlybird-console`
+#                   manage configuration) on first start, because the server refuses to boot from an unapplied root, and
+#                   hands the data directories to the images' non-root users, because Hola creates bind sources root-owned.
 #
 # Hola conventions (see try-hola/apps): prebuilt, digest-pinned images; bind mounts only under ${HOLA_APP_DATA}; NO host
 # port bindings; real healthchecks.
 #
-# AFTER INSTALL the app is not healthy yet, on purpose. `stewardship` exits at start, and is restarted, until both of
-# these are true (it names the reason in its log, never a secret):
+# AFTER INSTALL the app is healthy but has no graph. The owner sets it up in the console, behind Hola's gate:
+#   https://<host>/console/setup  -> upload the graph schema file (release asset of askearlybird/earlybird-knowledge,
+#   graph-schema-g1.3), read the preview, apply. Until then a Bot's call is refused as `not_ready` and /status answers 503.
+# Nothing is done on the host, and nobody needs a shell on it: the first Bot credential is issued on the console's
+# Credentials page.
 #
-#   1. The graph holds the EarlyBird bundle. The cluster root at ${HOLA_APP_DATA}/cluster starts empty. The operator puts
-#      the graph there on the host, with the app stopped: either a cluster root prepared elsewhere (the one-time corpus
-#      migration produces one) or `omnigraph cluster apply` of stewardship/graph from the knowledge repository onto that
-#      root. The service refuses a graph whose bundle version is not the one it was built for.
-#   2. One Bot credential exists. The callers file at ${HOLA_APP_DATA}/stewardship/callers.json starts absent, and the
-#      service needs at least one entry. The operator issues one token per Bot on the host with the service's own
-#      command, for example:
-#        docker run --rm -v <app data>/stewardship:/var/lib/stewardship <the stewardship image below> \
-#          node src/credentials.ts issue --bot <bot-key> --file /var/lib/stewardship/callers.json
-#      The token is printed once; only its SHA-256 is stored. Later changes to the file (issue, rotate, revoke) are
-#      read by the running service within a few seconds, with no restart.
+# Auth (manifest auth.mode "forward-auth"): ONLY the console is gated, for the Authentik group `hola-admins`. The Bot-facing
+# paths are bypassed and the service enforces its own bearer auth on them. The console trusts the X-authentik-* identity
+# headers only together with X-Hola-Identity-Secret, which Hola's gated router sets from STEWARDSHIP_CONSOLE_IDENTITY_SECRET
+# (manifest identitySecretEnv); other containers on the shared ingress network cannot know it.
 #
-# Auth (manifest auth.mode "none"): the service enforces its own bearer auth on every route except /healthz, and MCP
-# clients cannot complete an SSO login, so a forward-auth gate would only lock the Bots out.
+# The host name is NOT set in this package. Hola derives it from the NAME given at install (`<name>.<base domain>`); the
+# service's public URL and allowed host come from the Hola host token (see STEWARDSHIP_PUBLIC_URL below), which Hola
+# resolves at deploy time to that real host. For https://steward.hola.get2know.io, install the app with the name `steward`.
+#
+# Release publishing to AWS (STEWARDSHIP_RELEASE_*, nine settings) is deliberately NOT configured: none is named here, so
+# the service behaves as if no release bucket exists and the console's release compiling stays unconfigured. No AWS
+# credential belongs in this package.
+#
+# Settings left at the service's default (config.ts), on purpose: STEWARDSHIP_LEASE_SECONDS 1800, STEWARDSHIP_RUN_IDLE_SECONDS
+# 3600, STEWARDSHIP_GRAPH_TIMEOUT_MS 10000, STEWARDSHIP_BLOB_TIMEOUT_MS 60000, STEWARDSHIP_CALLERS_RELOAD_SECONDS 5,
+# STEWARDSHIP_READY_INTERVAL_SECONDS 15, the dispatch settings (DISPATCH_INTERVAL_SECONDS 300, CHECK_INTERVAL_DAYS 7,
+# RETRY_INTERVAL_DAYS 1, FAILURE_THRESHOLD 3, RETURN_THRESHOLD 3, OVERDUE_DAYS 14, IMPACT_BOUND 100, GAP_MIN_COUNT 5),
+# STEWARDSHIP_OAUTH on (its endpoints are on the bypass list; the consent page is behind the gate), OAUTH_ACCESS_SECONDS 3600,
+# OAUTH_REFRESH_DAYS 30, OAUTH_REGISTER_PER_MINUTE 10, OAUTH_CIMD off, the TRAFFIC_* log bounds (30 days, 256 MiB, 2048 bytes),
+# STEWARDSHIP_MIGRATION_MAX_BYTES 1 GiB, and STEWARDSHIP_INSTANCE_ID unset (one instance).
+# Unset on purpose: STEWARDSHIP_BINDING_KEY (no shared credential is used), STEWARDSHIP_CONSOLE_VIEWER_USERS and _GROUPS (no
+# viewer list), STEWARDSHIP_CONSOLE_OWNER_USERS (the group is the owner list), STEWARDSHIP_CONSOLE_JWT_* (the optional
+# X-authentik-jwt check needs a key file an operator would place; never rehearsed), STEWARDSHIP_CONSOLE_STANDIN (local
+# development on loopback only; the service refuses it on any other bind) and every STEWARDSHIP_RELEASE_* setting.
 services:
   stewardship:
-    # Built and published by askearlybird/earlybird-knowledge (.github/workflows/service-image.yml) on a merge to its
-    # main. Pinned by digest (immutable); the tag is the service version. Bump both together with this package's version.
-    image: ghcr.io/askearlybird/earlybird-stewardship:0.1.0@sha256:51502e7a5e8e9e6020461a69eb7937c9d9e1cb9862cd816e28442ca4917ae870
+    # Built and published by askearlybird/earlybird-knowledge (.github/workflows/service-image.yml) on a merge to its main.
+    # Source commit 8cb2d62998e8df3dede9e759661c7bd8826246c3 (graph schema g1.3, digest 1694733d...cd97aa, in the image's
+    # labels). The tag is the commit (the `0.1.0` version tag moves on every publish, so it is not used); the digest is the
+    # pin. Bump the tag, the digest and STEWARDSHIP_IMAGE_DIGEST below together with this package's version.
+    image: ghcr.io/askearlybird/earlybird-stewardship:sha-8cb2d62@sha256:798dcb97087be24c55573ac7242cd95cece8597c5c6553aee46f146650dc358d
     environment:
       STEWARDSHIP_BIND: "0.0.0.0:8090"
       # The graph server on this app's network. Plain http is correct here: the traffic never leaves the app.
       STEWARDSHIP_GRAPH_URL: "http://omnigraph:8080"
       STEWARDSHIP_GRAPH_NAME: "earlybird"
-      # The runtime actor's token, never the administrator's: the service refuses to start with a token that may list
-      # graphs.
+      # The `earlybird-runtime` actor's token, never the administrator's. It serves the Bots' calls. The service starts with a
+      # token that may list graphs or manage configuration but never serves a Bot with it (the Setup page says why).
       STEWARDSHIP_GRAPH_TOKEN: ${EARLYBIRD_RUNTIME_TOKEN}
-      # One entry per Bot credential, written by `credentials issue|rotate|revoke` (see the header). Digests only.
-      STEWARDSHIP_CALLERS_FILE: "/var/lib/stewardship/callers.json"
+      # The `earlybird-console` actor's token: ONE generated secret, used here and in the graph server's actor map below. The
+      # graph server cannot narrow `config_manage`, so this token can change policy and delete the graph (total control of
+      # the cluster). The service uses it only for the owner's changes in the console (setup, domains, roster, migration),
+      # never for a Bot, a browser, a log or a page. It must not equal the runtime token: the service refuses to start then.
+      STEWARDSHIP_CONSOLE_GRAPH_TOKEN: ${EARLYBIRD_CONSOLE_TOKEN}
+      # The data directory (bind mount below): callers file, last-used record, OAuth store, traffic and audit logs, switches,
+      # migration staging. Confidential, and not part of a graph backup. The callers file need not exist: the console's
+      # Credentials page creates it when the first credential is issued.
+      STEWARDSHIP_DATA_DIR: "/data"
+      STEWARDSHIP_CALLERS_FILE: "/data/callers.json"
       # When each credential was last used, to the minute. No token and no digest.
-      STEWARDSHIP_LAST_USED_FILE: "/var/lib/stewardship/last-used.json"
-      STEWARDSHIP_LEASE_KEY: ${STEWARDSHIP_LEASE_KEY}
+      STEWARDSHIP_LAST_USED_FILE: "/data/last-used.json"
+      # The console's origin and the OAuth issuer. Hola replaces the host token at deploy time with the install's real host
+      # (<install name>.<base domain>, e.g. steward.hola.get2know.io), so this and the allowed host below always match.
+      STEWARDSHIP_PUBLIC_URL: "https://${HOLA_APP_HOST}"
       # The service refuses any Host it does not know. Traefik forwards the public host, so name it.
       STEWARDSHIP_ALLOWED_HOSTS: "${HOLA_APP_HOST}"
+      # Who may use the console: the Authentik group, as the gate sends it. Must equal the manifest's forwardAuth.allowedGroups.
+      # No viewer list: the console has owners only.
+      STEWARDSHIP_CONSOLE_OWNER_GROUPS: "hola-admins"
+      # The proof that a request came through Hola's gated router (the manifest's identitySecretEnv). Without it the console is off.
+      STEWARDSHIP_CONSOLE_IDENTITY_SECRET: ${STEWARDSHIP_CONSOLE_IDENTITY_SECRET}
+      # Shown on the console's status page. Keep equal to the digest in `image` above.
+      STEWARDSHIP_IMAGE_DIGEST: "sha256:798dcb97087be24c55573ac7242cd95cece8597c5c6553aee46f146650dc358d"
+      STEWARDSHIP_LEASE_KEY: ${STEWARDSHIP_LEASE_KEY}
       STEWARDSHIP_LOG_LEVEL: ${STEWARDSHIP_LOG_LEVEL:-info}
     volumes:
-      - ${HOLA_APP_DATA}/stewardship:/var/lib/stewardship
+      - ${HOLA_APP_DATA}/stewardship:/data
+    # No `ports:` entry, by design: the port is reachable only through Hola's proxy (and by other containers on the shared
+    # ingress network, which is why the console requires the identity secret).
     expose:
       - "8090"
     depends_on:
       omnigraph:
         condition: service_healthy
     healthcheck:
-      # /healthz needs no credential and reports only {status}. The service listens only after its start-up probes
-      # passed (graph reachable, runtime token is not an administrator's, every stored operation present), so a
-      # healthy container is one that can actually serve the Bots.
+      # /healthz needs no credential and answers as soon as the service listens, whatever the state of the graph, so the app is
+      # healthy (and the console reachable) while the graph is not set up yet.
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8090/healthz').then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))"]
       interval: 30s
       timeout: 4s
@@ -73,10 +109,11 @@ services:
       # The image's entrypoint turns these into `--cluster … --bind …`.
       OMNIGRAPH_CLUSTER: "/var/lib/omnigraph/cluster"
       OMNIGRAPH_BIND: "0.0.0.0:8080"
-      # Three actors. The token only selects the actor; what each may do is the graph bundle's policy
-      # (stewardship/graph/graph.policy.yaml): an actor the policy does not name has no rights. Hex, so each is safe
-      # inside the JSON.
-      OMNIGRAPH_SERVER_BEARER_TOKENS_JSON: '{"hola-admin":"${OMNIGRAPH_TOKEN}","earlybird-release":"${EARLYBIRD_RELEASE_TOKEN}","earlybird-runtime":"${EARLYBIRD_RUNTIME_TOKEN}"}'
+      # Four actors. The token only selects the actor; what each may do is the policy of the cluster. Until the owner applies
+      # the graph schema in the console, that is the starting policy of omnigraph-init below (admin and console: config_manage);
+      # after it, the service's own access rules, applied by the console with the schema. An actor no policy names has no
+      # rights. Hex tokens, so each is safe inside the JSON. The server reads its tokens only at start.
+      OMNIGRAPH_SERVER_BEARER_TOKENS_JSON: '{"hola-admin":"${OMNIGRAPH_TOKEN}","earlybird-release":"${EARLYBIRD_RELEASE_TOKEN}","earlybird-runtime":"${EARLYBIRD_RUNTIME_TOKEN}","earlybird-console":"${EARLYBIRD_CONSOLE_TOKEN}"}'
       # Not exposed, so the only Host the server's own MCP endpoint could see is this service name.
       OMNIGRAPH_MCP_ALLOWED_HOSTS: "omnigraph"
       # Compose's default 10 s stop timeout is shorter than the server's 25 s drain;
@@ -109,9 +146,36 @@ services:
       - |
         set -eu
         root=/var/lib/omnigraph/cluster
-        if [ ! -e "$$root/__cluster/state.json" ]; then
-          echo "[hola] no applied cluster at $$root; applying the initial empty cluster"
-          bundle=$$(mktemp -d)
+        state="$$root/__cluster/state.json"
+        # The starting cluster has NO graph. It is applied only while the cluster holds none:
+        #   - never initialised: apply it (the server refuses to boot from an unapplied root);
+        #   - initialised and holding a graph (the owner applied the schema in the console): apply NOTHING. An empty
+        #     cluster (`graphs: {}`) applied over a graph would delete it with its history;
+        #   - initialised, holding no graph, and its applied cluster policy does not name `earlybird-console` (a cluster of
+        #     package 0.1.0): bring the policy to the starting one. Declaring no graph over a cluster with none deletes
+        #     nothing. The apply needs the graph server stopped (it holds the cluster's lock), so a failure here is a
+        #     warning, not a failed deploy: the console's first dry run is refused until the policy is applied.
+        #   - initialised, no graph, policy already names the console actor: nothing to do.
+        # A graph appears in state.json as a "graph.<name>" resource, and the applied policy text is kept under
+        # __cluster/resources/policy. When state.json cannot be read, apply nothing.
+        apply_start=no
+        first=no
+        if [ ! -e "$$state" ]; then
+          apply_start=yes
+          first=yes
+        elif [ ! -r "$$state" ]; then
+          echo "[hola] WARNING: $$state is not readable; applying nothing to the cluster"
+        elif grep -q '"graph\.' "$$state"; then
+          echo "[hola] the cluster holds a graph; leaving its configuration to the console"
+        elif grep -rqs 'earlybird-console' "$$root/__cluster/resources/policy"; then
+          echo "[hola] the cluster holds no graph and its policy already names the console actor"
+        else
+          apply_start=yes
+        fi
+        if [ "$$apply_start" = yes ]; then
+          echo "[hola] applying the starting cluster (no graph) at $$root"
+          bundle=/tmp/starting-cluster
+          mkdir -p "$$bundle"
           cat > "$$bundle/cluster.yaml" <<'EOF'
         version: 1
         metadata:
@@ -126,7 +190,9 @@ services:
         version: 1
         groups:
           admins: [hola-admin]
+          console: [earlybird-console]
         rules:
+          # config_manage is cluster-scoped and stays in rules of its own.
           - id: admins-manage-config
             allow:
               actors: { group: admins }
@@ -135,14 +201,22 @@ services:
             allow:
               actors: { group: admins }
               actions: [graph_list]
+          # The owner's console actor plans and applies the configuration (so it can set the graph up), and may not list graphs.
+          - id: console-manages-config
+            allow:
+              actors: { group: console }
+              actions: [config_manage]
         EOF
-          omnigraph cluster apply --target "$$root" --config "$$bundle" --as hola-admin
-          rm -rf "$$bundle"
+          if [ "$$first" = yes ]; then
+            omnigraph cluster apply --target "$$root" --config "$$bundle" --as hola-admin
+          elif ! omnigraph cluster apply --target "$$root" --config "$$bundle" --as hola-admin; then
+            echo "[hola] WARNING: the starting policy was not applied (is the graph server running? stop it and redeploy); the console cannot set the graph up until it is"
+          fi
         fi
         # The graph server runs as uid 999, the stewardship service as uid 1000 (`node`).
         chown -R 999:999 "$$root"
-        chown -R 1000:1000 /var/lib/stewardship
+        chown -R 1000:1000 /data
         echo "[hola] data directories ready"
     volumes:
       - ${HOLA_APP_DATA}/cluster:/var/lib/omnigraph/cluster
-      - ${HOLA_APP_DATA}/stewardship:/var/lib/stewardship
+      - ${HOLA_APP_DATA}/stewardship:/data

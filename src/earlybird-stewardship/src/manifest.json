@@ -1,15 +1,36 @@
 {
   "name": "earlybird-stewardship",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "title": "EarlyBird Stewardship",
-  "description": "The EarlyBird stewardship MCP service and the Omnigraph server that holds the EarlyBird knowledge graph, in one app. The Bots connect to the service over MCP, each with its own bearer token; the graph server is reachable only by the service. After install it stays unhealthy until the graph bundle is in place and a first Bot credential is issued (see the compose file).",
-  "tags": ["earlybird", "mcp", "graph", "agents"],
+  "description": "The EarlyBird stewardship MCP service and the Omnigraph server that holds the EarlyBird knowledge graph, in one app. The Bots connect to the service over MCP, each with its own bearer token; the owner's web console is under /console/, behind Hola's forward-auth gate (Authentik group hola-admins). The graph server is reachable only by the service. After install the app is healthy but has no graph: the owner sets it up in the console (Setup page, upload of the graph schema file). Install it with the name `steward` to serve it at steward.<base domain>. Release publishing to AWS is not configured.",
+  "tags": [
+    "earlybird",
+    "mcp",
+    "graph",
+    "agents"
+  ],
   "ingress": {
     "service": "stewardship",
     "port": 8090
   },
   "auth": {
-    "mode": "none"
+    "mode": "forward-auth",
+    "forwardAuth": {
+      "allowedGroups": [
+        "hola-admins"
+      ],
+      "bypassPaths": [
+        "/mcp",
+        "/sources/bytes",
+        "/status",
+        "/healthz",
+        "/.well-known/oauth-protected-resource",
+        "/.well-known/oauth-authorization-server",
+        "/oauth/register",
+        "/oauth/token"
+      ],
+      "identitySecretEnv": "STEWARDSHIP_CONSOLE_IDENTITY_SECRET"
+    }
   },
   "defaultEnv": [
     {
@@ -19,8 +40,11 @@
       "required": true,
       "label": "Graph Admin Token",
       "type": "string",
-      "generate": { "kind": "hex", "length": 32 },
-      "description": "Bearer token of the graph server's `hola-admin` actor. It can change the graph's configuration and every record. Used only by the operator on the host; never give it to a Bot and never put it in a connector."
+      "generate": {
+        "kind": "hex",
+        "length": 32
+      },
+      "description": "Bearer token of the graph server's `hola-admin` actor. It can change the graph's configuration and every record. Held by the owner only; never give it to a Bot and never put it in a connector."
     },
     {
       "key": "EARLYBIRD_RUNTIME_TOKEN",
@@ -29,8 +53,24 @@
       "required": true,
       "label": "Graph Runtime Token",
       "type": "string",
-      "generate": { "kind": "hex", "length": 32 },
-      "description": "Bearer token of the graph server's `earlybird-runtime` actor. Only the stewardship service holds it. Never give it to a Bot."
+      "generate": {
+        "kind": "hex",
+        "length": 32
+      },
+      "description": "Bearer token of the graph server's `earlybird-runtime` actor. Only the stewardship service holds it (it serves the Bots' calls). Never give it to a Bot."
+    },
+    {
+      "key": "EARLYBIRD_CONSOLE_TOKEN",
+      "value": "",
+      "isSecret": true,
+      "required": true,
+      "label": "Graph Console Token",
+      "type": "string",
+      "generate": {
+        "kind": "hex",
+        "length": 32
+      },
+      "description": "Bearer token of the graph server's `earlybird-console` actor. One generated secret, used by the graph server's actor map and by the stewardship service as STEWARDSHIP_CONSOLE_GRAPH_TOKEN. It can manage the cluster's configuration (total control of the cluster) and the service uses it only for the owner's changes in the console. Never give it to a Bot or a browser; it must differ from the runtime token and the admin token."
     },
     {
       "key": "EARLYBIRD_RELEASE_TOKEN",
@@ -39,7 +79,10 @@
       "required": true,
       "label": "Graph Release Token",
       "type": "string",
-      "generate": { "kind": "hex", "length": 32 },
+      "generate": {
+        "kind": "hex",
+        "length": 32
+      },
       "description": "Bearer token of the graph server's `earlybird-release` actor (the operator's import and publish commands). Never give it to a Bot."
     },
     {
@@ -49,9 +92,26 @@
       "required": true,
       "label": "Lease Key",
       "type": "string",
-      "minLength": 32,
-      "generate": { "kind": "hex", "length": 32 },
-      "description": "Derives the lease tokens the service hands to a Bot that claims work. Keep it stable across redeploys: changing it invalidates every open lease."
+      "generate": {
+        "kind": "hex",
+        "length": 32
+      },
+      "description": "Derives the lease tokens the service hands to a Bot that claims work. Keep it stable across redeploys: changing it invalidates every open lease.",
+      "minLength": 32
+    },
+    {
+      "key": "STEWARDSHIP_CONSOLE_IDENTITY_SECRET",
+      "value": "",
+      "isSecret": true,
+      "required": true,
+      "label": "Console Identity Secret",
+      "type": "string",
+      "generate": {
+        "kind": "hex",
+        "length": 32
+      },
+      "description": "Proves to the service that a console request came through Hola's gated router: Hola sends it as X-Hola-Identity-Secret on the forward-auth route only (this key is the manifest's identitySecretEnv). The console is off without it. Keep it stable; changing it needs a redeploy of both Hola's route and the service.",
+      "minLength": 32
     },
     {
       "key": "STEWARDSHIP_LOG_LEVEL",
@@ -74,7 +134,7 @@
         "containerPath": "/var/lib/omnigraph/cluster"
       },
       {
-        "containerPath": "/var/lib/stewardship"
+        "containerPath": "/data"
       }
     ]
   },
