@@ -10,7 +10,7 @@
     "agents"
   ],
   "ingress": {
-    "service": "stewardship",
+    "service": "earlybird-stewardship",
     "port": 8090
   },
   "auth": {
