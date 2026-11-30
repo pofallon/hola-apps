@@ -1,6 +1,6 @@
 {
   "name": "earlybird-stewardship",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "EarlyBird stewardship MCP service with its Omnigraph server and owner console behind forward auth: Hola app package (first-party; not published to the public try-hola/apps catalog).",
   "license": "MIT",
   "private": true,

@@ -1,4 +1,4 @@
-# EarlyBird stewardship: Hola app package, 0.2.0. One app, three services:
+# EarlyBird stewardship: Hola app package, 0.3.0. One app, three services:
 #
 #   earlybird-stewardship  the MCP service the Bots connect to and the owner's web console
 #                   (askearlybird/earlybird-knowledge, stewardship/service). It is the only service Traefik fronts: the
@@ -16,7 +16,7 @@
 #
 # AFTER INSTALL the app is healthy but has no graph. The owner sets it up in the console, behind Hola's gate:
 #   https://<host>/console/setup  -> upload the graph schema file (release asset of askearlybird/earlybird-knowledge,
-#   graph-schema-g1.3), read the preview, apply. Until then a Bot's call is refused as `not_ready` and /status answers 503.
+#   graph-schema-g1.4), read the preview, apply. Until then a Bot's call is refused as `not_ready` and /status answers 503.
 # Nothing is done on the host, and nobody needs a shell on it: the first Bot credential is issued on the console's
 # Credentials page.
 #
@@ -29,9 +29,10 @@
 # service's public URL and allowed host come from the Hola host token (see STEWARDSHIP_PUBLIC_URL below), which Hola
 # resolves at deploy time to that real host. For https://steward.hola.get2know.io, install the app with the name `steward`.
 #
-# Release publishing to AWS (STEWARDSHIP_RELEASE_*, nine settings) is deliberately NOT configured: none is named here, so
-# the service behaves as if no release bucket exists and the console's release compiling stays unconfigured. No AWS
-# credential belongs in this package.
+# No cloud credential, no release setting (spec 019). The service holds no AWS credential and never publishes to a bucket: the owner
+# creates a publication in the console, downloads it as one archive and deploys it by hand from the owner's own session, elsewhere.
+# The service REFUSES TO START when any variable of the former release-setting family (the nine settings of package 0.2.0) is set, so
+# none is named or passed here, and none may ever be added through the install's environment.
 #
 # Settings left at the service's default (config.ts), on purpose: STEWARDSHIP_LEASE_SECONDS 1800, STEWARDSHIP_RUN_IDLE_SECONDS
 # 3600, STEWARDSHIP_GRAPH_TIMEOUT_MS 10000, STEWARDSHIP_BLOB_TIMEOUT_MS 60000, STEWARDSHIP_CALLERS_RELOAD_SECONDS 5,
@@ -43,14 +44,14 @@
 # Unset on purpose: STEWARDSHIP_BINDING_KEY (no shared credential is used), STEWARDSHIP_CONSOLE_VIEWER_USERS and _GROUPS (no
 # viewer list), STEWARDSHIP_CONSOLE_OWNER_USERS (the group is the owner list), STEWARDSHIP_CONSOLE_JWT_* (the optional
 # X-authentik-jwt check needs a key file an operator would place; never rehearsed), STEWARDSHIP_CONSOLE_STANDIN (local
-# development on loopback only; the service refuses it on any other bind) and every STEWARDSHIP_RELEASE_* setting.
+# development on loopback only; the service refuses it on any other bind).
 services:
   earlybird-stewardship:
     # Built and published by askearlybird/earlybird-knowledge (.github/workflows/service-image.yml) on a merge to its main.
-    # Source commit 8cb2d62998e8df3dede9e759661c7bd8826246c3 (graph schema g1.3, digest 1694733d...cd97aa, in the image's
-    # labels). The tag is the commit (the `0.1.0` version tag moves on every publish, so it is not used); the digest is the
-    # pin. Bump the tag, the digest and STEWARDSHIP_IMAGE_DIGEST below together with this package's version.
-    image: ghcr.io/askearlybird/earlybird-stewardship:sha-8cb2d62@sha256:798dcb97087be24c55573ac7242cd95cece8597c5c6553aee46f146650dc358d
+    # Source commit cb67d795efa98d5a3e83bdfb14a1e8b999d1be0c (knowledge PR #318, spec 019; service 0.2.0; graph schema g1.4,
+    # digest 4fd5de68...fea94, in the image's labels). The tag is the commit (the `0.2.0` version tag moves on every publish, so
+    # it is not used); the digest is the pin. Bump the tag, the digest and STEWARDSHIP_IMAGE_DIGEST below together with this package's version.
+    image: ghcr.io/askearlybird/earlybird-stewardship:sha-cb67d79@sha256:53a17cd4dc1f783ca47aabb2512f69536cce10fad51f63d9f4bf45ee4cf03af3
     environment:
       STEWARDSHIP_BIND: "0.0.0.0:8090"
       # The graph server on this app's network. Plain http is correct here: the traffic never leaves the app.
@@ -82,7 +83,7 @@ services:
       # The proof that a request came through Hola's gated router (the manifest's identitySecretEnv). Without it the console is off.
       STEWARDSHIP_CONSOLE_IDENTITY_SECRET: ${STEWARDSHIP_CONSOLE_IDENTITY_SECRET}
       # Shown on the console's status page. Keep equal to the digest in `image` above.
-      STEWARDSHIP_IMAGE_DIGEST: "sha256:798dcb97087be24c55573ac7242cd95cece8597c5c6553aee46f146650dc358d"
+      STEWARDSHIP_IMAGE_DIGEST: "sha256:53a17cd4dc1f783ca47aabb2512f69536cce10fad51f63d9f4bf45ee4cf03af3"
       STEWARDSHIP_LEASE_KEY: ${STEWARDSHIP_LEASE_KEY}
       STEWARDSHIP_LOG_LEVEL: ${STEWARDSHIP_LOG_LEVEL:-info}
     volumes:

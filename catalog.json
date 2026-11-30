@@ -3,7 +3,7 @@
     {
       "id": "earlybird-stewardship",
       "name": "EarlyBird Stewardship",
-      "description": "The EarlyBird stewardship MCP service and the Omnigraph server that holds the EarlyBird knowledge graph, in one app. The Bots connect to the service over MCP, each with its own bearer token; the owner's web console is under /console/, behind Hola's forward-auth gate (Authentik group hola-admins). The graph server is reachable only by the service. After install the app is healthy but has no graph: the owner sets it up in the console (Setup page, upload of the graph schema file). Install it with the name `steward` to serve it at steward.<base domain>. Release publishing to AWS is not configured.",
+      "description": "The EarlyBird stewardship MCP service and the Omnigraph server that holds the EarlyBird knowledge graph, in one app. The Bots connect to the service over MCP, each with its own bearer token; the owner's web console is under /console/, behind Hola's forward-auth gate (Authentik group hola-admins). The graph server is reachable only by the service. After install the app is healthy but has no graph: the owner sets it up in the console (Setup page, upload of the graph schema file). Install it with the name `steward` to serve it at steward.<base domain>. The service holds no AWS credential: a release is created as a publication in the console and downloaded as one archive, and the owner deploys it by hand elsewhere.",
       "category": "apps",
       "tags": [
         "earlybird",
@@ -13,9 +13,9 @@
       ],
       "versions": [
         {
-          "version": "0.2.0",
+          "version": "0.3.0",
           "refs": {
-            "oci": "ghcr.io/pofallon/hola-earlybird-stewardship:0.2.0"
+            "oci": "ghcr.io/pofallon/hola-earlybird-stewardship:0.3.0"
           }
         }
       ]
