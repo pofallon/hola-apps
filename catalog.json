@@ -28,9 +28,9 @@
       "tags": [],
       "versions": [
         {
-          "version": "0.1.28",
+          "version": "0.1.29",
           "refs": {
-            "oci": "ghcr.io/pofallon/hola-get2know-cms:0.1.28"
+            "oci": "ghcr.io/pofallon/hola-get2know-cms:0.1.29"
           }
         }
       ]

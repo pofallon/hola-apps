@@ -17,7 +17,7 @@ services:
     # — bump both together — so "which image is bundle X running?" needs no
     # lookup table. They diverged up to 0.1.19 (package 0.1.19 shipped image
     # 0.1.15); 0.1.20 realigns them.
-    image: ghcr.io/get2knowio/hola-get2know-cms-web:0.1.28@sha256:59438aa615de3f6962bd8ac97986dd601bdbc0a039e630f02fb1ad6842613b6b
+    image: ghcr.io/get2knowio/hola-get2know-cms-web:0.1.29@sha256:7b7657812dde75e27039189d10a046e9c4db5e4191e31a469ebc785e652f3819
     # Boot (wait-for-Postgres → conditional migrate → verify schema → start) lives
     # in the image entrypoint (deploy/docker-entrypoint.sh) as of 0.1.5, so no
     # command override here. As of image 0.1.9 the decision comes from querying
