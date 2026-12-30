@@ -17,7 +17,7 @@ services:
     # — bump both together — so "which image is bundle X running?" needs no
     # lookup table. They diverged up to 0.1.19 (package 0.1.19 shipped image
     # 0.1.15); 0.1.20 realigns them.
-    image: ghcr.io/get2knowio/hola-get2know-cms-web:0.1.29@sha256:7b7657812dde75e27039189d10a046e9c4db5e4191e31a469ebc785e652f3819
+    image: ghcr.io/get2knowio/hola-get2know-cms-web:0.2.0@sha256:ac3704dbc961eb43f579d48534afeb8a784f9d8f7bcc777b03a23a705dee6c4b
     # Boot (wait-for-Postgres → conditional migrate → verify schema → start) lives
     # in the image entrypoint (deploy/docker-entrypoint.sh) as of 0.1.5, so no
     # command override here. As of image 0.1.9 the decision comes from querying
@@ -35,6 +35,7 @@ services:
       # `<this>/preview/...` and the preview page ignores postMessages from any
       # other origin, so it must be the origin the EDITOR'S BROWSER uses.
       PAYLOAD_PUBLIC_SERVER_URL: https://${HOLA_APP_HOST}
+      DISABLE_PUBLISH_PIPELINE: "1"
       # Optional: fires the Amplify static rebuild when content is published.
       N8N_PUBLISH_WEBHOOK_URL: ${N8N_PUBLISH_WEBHOOK_URL:-}
       # Authentik OIDC (payload-oauth2 plugin). Hola provisions the client in
